@@ -27,11 +27,15 @@ if [ -z "$TAG" ] || [ "$TAG" = "null" ] || [ -z "$URL" ]; then
 fi
 echo "Installing Meitou $TAG"
 
-curl -fL --retry 3 -o /tmp/meitou.zip "$URL"
+# Downloads go to the server volume: the installer's /tmp is a small tmpfs (Wings tmpfs_size, 100 MB by
+# default) and the release zip is larger than that.
+DL=/mnt/server/.install
+rm -rf "$DL" && mkdir -p "$DL"
+curl -fL --retry 3 -o "$DL/meitou.zip" "$URL"
 rm -rf meitou.new && mkdir meitou.new
-unzip -q /tmp/meitou.zip -d meitou.new
+unzip -q "$DL/meitou.zip" -d meitou.new
 top=$(find meitou.new -mindepth 1 -maxdepth 1 -type d | head -n1)
-rm -rf meitou && mv "$top" meitou && rm -rf meitou.new /tmp/meitou.zip
+rm -rf meitou && mv "$top" meitou && rm -rf meitou.new "$DL/meitou.zip"
 # What only a drawing game uses (same list as the upstream server image).
 rm -f meitou/libnvidia-ngx-dlss.so.* meitou/libmeitou_ngx.so meitou/libamd_fidelityfx_vk.so meitou/meitou-viewer*
 chmod +x meitou/MeitouClient
@@ -44,9 +48,9 @@ echo "$TAG" > meitou/VERSION
 
 mkdir -p bin
 curl -fsSL --retry 3 "https://github.com/gorcon/rcon-cli/releases/download/v${RCON_VERSION}/rcon-${RCON_VERSION}-amd64_linux.tar.gz" \
-    | tar -xz -C /tmp
-install -m 755 "/tmp/rcon-${RCON_VERSION}-amd64_linux/rcon" bin/rcon
-rm -rf "/tmp/rcon-${RCON_VERSION}-amd64_linux"
+    | tar -xz -C "$DL"
+install -m 755 "$DL/rcon-${RCON_VERSION}-amd64_linux/rcon" bin/rcon
+rm -rf "$DL"
 
 cat > start.sh <<'START_SH'
 @@START_SH@@
