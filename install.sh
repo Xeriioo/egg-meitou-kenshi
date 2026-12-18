@@ -1,0 +1,55 @@
+#!/bin/bash
+# Meitou (Kenshi) dedicated server: installs or updates the release's Linux build, the RCON client
+# (gorcon/rcon-cli) and the console wrapper start.sh. Runs in the installer container on /mnt/server.
+# Saves, settings and caches live in data/ and are never touched.
+set -euo pipefail
+REPO="VlcekM/MeitouClient"
+RCON_VERSION="0.10.3"
+
+if ! command -v jq >/dev/null || ! command -v unzip >/dev/null || ! command -v curl >/dev/null; then
+    apt-get update -qq && apt-get install -y -qq --no-install-recommends curl jq unzip ca-certificates >/dev/null
+fi
+
+cd /mnt/server
+api() { curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$REPO/$1"; }
+
+# The repository's "latest" release is the launcher's, so pick the newest non-prerelease that ships the server zip.
+if [ -z "${VERSION:-}" ] || [ "${VERSION}" = "latest" ]; then
+    TAG=$(api "releases?per_page=30" | jq -r '[.[] | select(.prerelease | not)
+        | select(any(.assets[]; .name | test("^Meitou-.*-linux-x64\\.zip$")))][0].tag_name')
+else
+    TAG="v${VERSION#v}"
+fi
+URL=$(api "releases/tags/$TAG" | jq -r '.assets[] | select(.name | test("^Meitou-.*-linux-x64\\.zip$")) | .browser_download_url' | head -n1)
+if [ -z "$TAG" ] || [ "$TAG" = "null" ] || [ -z "$URL" ]; then
+    echo "No Linux server build found for version '${VERSION:-latest}'"
+    exit 1
+fi
+echo "Installing Meitou $TAG"
+
+curl -fL --retry 3 -o /tmp/meitou.zip "$URL"
+rm -rf meitou.new && mkdir meitou.new
+unzip -q /tmp/meitou.zip -d meitou.new
+top=$(find meitou.new -mindepth 1 -maxdepth 1 -type d | head -n1)
+rm -rf meitou && mv "$top" meitou && rm -rf meitou.new /tmp/meitou.zip
+# What only a drawing game uses (same list as the upstream server image).
+rm -f meitou/libnvidia-ngx-dlss.so.* meitou/libmeitou_ngx.so meitou/libamd_fidelityfx_vk.so meitou/meitou-viewer*
+chmod +x meitou/MeitouClient
+# The game writes its logs next to its executable: keep them in the data folder.
+mkdir -p data/logs
+for log in log.txt log_actions.txt log_dialogue.txt; do
+    ln -sfn "/home/container/data/logs/$log" "meitou/$log"
+done
+echo "$TAG" > meitou/VERSION
+
+mkdir -p bin
+curl -fsSL --retry 3 "https://github.com/gorcon/rcon-cli/releases/download/v${RCON_VERSION}/rcon-${RCON_VERSION}-amd64_linux.tar.gz" \
+    | tar -xz -C /tmp
+install -m 755 "/tmp/rcon-${RCON_VERSION}-amd64_linux/rcon" bin/rcon
+rm -rf "/tmp/rcon-${RCON_VERSION}-amd64_linux"
+
+cat > start.sh <<'START_SH'
+@@START_SH@@
+START_SH
+chmod +x start.sh
+echo "Meitou $TAG installed"

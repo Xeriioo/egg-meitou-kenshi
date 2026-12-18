@@ -1,0 +1,17 @@
+# Lints the scripts and checks that the committed egg JSON is what build-egg.sh produces.
+stages: [check]
+
+check:
+  stage: check
+  image: alpine:3.22
+  tags: [docker]
+  before_script:
+    - apk add --no-cache bash jq shellcheck >/dev/null
+  script:
+    - shellcheck -S warning start.sh install.sh build-egg.sh
+    - cp meitou-kenshi.egg.json /tmp/committed.json
+    - sh build-egg.sh
+    - jq -r '.scripts.installation.content' meitou-kenshi.egg.json | bash -n
+    - cmp /tmp/committed.json meitou-kenshi.egg.json || { echo "meitou-kenshi.egg.json is stale, run sh build-egg.sh"; exit 1; }
+  artifacts:
+    paths: [meitou-kenshi.egg.json]
