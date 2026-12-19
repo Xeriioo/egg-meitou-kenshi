@@ -35,14 +35,41 @@ args=(--server --no-gpu --listen "${SERVER_PORT}" --rcon-port "$RCON_PORT"
 [ "${MAX_PLAYERS:-0}" != "0" ] && args+=(--max-players "$MAX_PLAYERS")
 [ "${PAUSE_WHEN_EMPTY:-1}" = "1" ] && args+=(--pause-when-empty)
 [ -n "${MOTD:-}" ] && args+=(--motd "$MOTD")
+# Web administration for the panel extension (bzh.clem.meitou): it reaches this port through a
+# Wings tunnel to the container, so the port needs no allocation. New password at each start,
+# handed over in a file only the server owner (and the panel) can read.
+mkdir -p data/.meitou
 if [ "${ADMIN_PORT:-0}" != "0" ]; then
-    if [ -n "${ADMIN_PASSWORD:-}" ]; then
-        export MEITOU_ADMIN_PASSWORD="$ADMIN_PASSWORD"
-        args+=(--admin-port "$ADMIN_PORT" --admin-bind 0.0.0.0)
-    else
-        echo "[meitou] ADMIN_PORT is set but ADMIN_PASSWORD is empty: web administration stays off."
-    fi
+    MEITOU_ADMIN_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
+    export MEITOU_ADMIN_PASSWORD
+    args+=(--admin-port "$ADMIN_PORT" --admin-bind 0.0.0.0)
+    (umask 077; printf 'port=%s\npassword=%s\n' "$ADMIN_PORT" "$MEITOU_ADMIN_PASSWORD" > data/.meitou/admin.secret)
+else
+    rm -f data/.meitou/admin.secret
 fi
+
+# Per-server mod load order, seeded once from the Kenshi install's own mods.cfg.
+if [ ! -f data/mods.cfg ]; then
+    cp "$KENSHI_PATH/data/mods.cfg" data/mods.cfg 2>/dev/null || : > data/mods.cfg
+fi
+export MEITOU_MODS_CFG=/home/container/data/mods.cfg
+
+# Installed mods for the extension: source, Workshop id, Name.mod, title, last update.
+write_mod_inventory() {
+    local mod dir id info title stamp
+    for mod in "$KENSHI_PATH"/mods/*/*.mod; do
+        [ -f "$mod" ] && printf 'local\t\t%s\t\t\n' "$(basename "$mod")"
+    done
+    for mod in "$KENSHI_PATH"/../../workshop/content/233860/*/*.mod; do
+        [ -f "$mod" ] || continue
+        dir=$(dirname "$mod"); id=$(basename "$dir")
+        info=$(cat "$dir"/_*.info 2>/dev/null | tr -d '\r\n')
+        title=$(sed -n 's:.*<title>\([^<]*\)</title>.*:\1:p' <<< "$info" | tr '\t' ' ')
+        stamp=$(sed -n 's:.*<lastUpdate>\([^<]*\)</lastUpdate>.*:\1:p' <<< "$info")
+        printf 'workshop\t%s\t%s\t%s\t%s\n' "$id" "$(basename "$mod")" "$title" "$stamp"
+    done
+}
+write_mod_inventory > data/.meitou/mods.tsv.tmp && mv data/.meitou/mods.tsv.tmp data/.meitou/mods.tsv
 read -r -a extra <<< "${EXTRA_ARGS:-}"
 world=""
 for a in "${extra[@]}"; do

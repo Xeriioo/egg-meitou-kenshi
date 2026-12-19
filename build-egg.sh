@@ -33,8 +33,7 @@ def var(name; env; def_; desc; rules; secret):
     var("Message of the day"; "MOTD"; ""; "Shown to each joining player (empty = none)."; ["nullable", "string", "max:200"]; false),
     var("Navmesh pre-bake"; "NAV_PREBAKE"; "towns"; "none (least memory), towns (default), all (most memory)."; ["required", "string", "in:none,towns,all"]; false),
     var("Kenshi path"; "KENSHI_PATH"; "/kenshi/steamapps/common/Kenshi"; "Kenshi install inside the container (folder holding data/gamedata.base). Workshop mods are read from steamapps/workshop/content/233860 next to it."; ["required", "string", "max:200"]; false),
-    var("Web admin port"; "ADMIN_PORT"; "0"; "Port of an extra allocation for the web administration (0 = off). Keep it outside the VPS-forwarded ranges."; ["required", "integer", "between:0,65535"]; false),
-    var("Web admin password"; "ADMIN_PASSWORD"; ""; "Password of the web administration (user admin)."; ["nullable", "string", "max:128"]; true),
+    var("Web admin port"; "ADMIN_PORT"; "27080"; "Port of the Meitou web administration inside the container, used by the panel extension through a Wings tunnel: no allocation needed (0 = off). New password at each start in data/.meitou/admin.secret."; ["required", "integer", "between:0,65535"]; false),
     var("Extra arguments"; "EXTRA_ARGS"; ""; "Added to the server command line, e.g. --freeze-offline --no-offline-raids."; ["nullable", "string", "max:500"]; false)
   ]
 }' > meitou-kenshi.egg.json

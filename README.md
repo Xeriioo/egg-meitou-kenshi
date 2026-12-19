@@ -34,13 +34,16 @@ The server autosaves every 10 minutes of unpaused play as well.
   Wings' `allowed_mounts`.
 - Memory: about 2 GB with `NAV_PREBAKE=none`, 4.6 GB resident with `towns` (upstream measurement). Give the
   server 8 GB; the navmesh budget follows the container limit.
-- Port: the primary allocation, UDP. Optional web administration on a second allocation (`ADMIN_PORT`) kept
-  outside the VPS-forwarded ranges and published through Pangolin with SSO.
+- Port: the primary allocation, UDP. The web administration (`ADMIN_PORT`, default 27080) needs no
+  allocation: the panel extension `calagopus/calagopus-meitou` reaches it through a Wings tunnel. Its
+  password is new at each start and written to `data/.meitou/admin.secret`.
+- Mods: each server has its own load order in `data/mods.cfg` (seeded from the install's `data/mods.cfg`,
+  passed as `MEITOU_MODS_CFG`); the installed mods are listed in `data/.meitou/mods.tsv` at each start.
 
 ## Variables
 
 `VERSION`, `PLAYER_MODE` (`clans`/`coop`), `MAX_PLAYERS`, `PAUSE_WHEN_EMPTY`, `MOTD`, `NAV_PREBAKE`,
-`KENSHI_PATH`, `ADMIN_PORT`, `ADMIN_PASSWORD` (secret), `EXTRA_ARGS` (e.g. `--freeze-offline --no-offline-raids`).
+`KENSHI_PATH`, `ADMIN_PORT`, `EXTRA_ARGS` (e.g. `--freeze-offline --no-offline-raids`).
 See the upstream [dedicated server](https://github.com/VlcekM/MeitouClient/blob/master/docs/dedicated-server.md)
 and [launch options](https://github.com/VlcekM/MeitouClient/blob/master/docs/launch-options.md) docs.
 
