@@ -47,6 +47,11 @@ The server autosaves every 10 minutes of unpaused play as well.
   `time_updated` per item; items seen for the first time are recorded as current), history in
   `data/.meitou/mods-history.tsv`, last SteamCMD output in `data/.meitou/workshop.log`. The extension
   restarts an empty server when updates are waiting.
+- Saves: without `--new-game`, `--load` or `--continue` in `EXTRA_ARGS`, a start runs what the extension asked in
+  `data/.meitou/start-save` (one line: a save folder of `data/save`, loaded with `--load`, or `@new` for a new world),
+  once: the file is deleted. Otherwise it continues the newest save, or starts a new world when there is none. The mod
+  inventory also lists each mod's code mod id (`meitou.json`) and whether it has Lua scripts, for the extension's mod
+  settings (kept by the server in `data/meitou.user.json`, `modSettings`).
 - Runtime image `ghcr.io/ptero-eggs/steamcmd:debian` (32-bit libraries for SteamCMD); SteamCMD and `jq` are
   installed into the server volume by the install script.
 
