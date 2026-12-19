@@ -54,11 +54,23 @@ if [ ! -f data/mods.cfg ]; then
 fi
 export MEITOU_MODS_CFG=/home/container/data/mods.cfg
 
-# Installed mods for the extension: source, Workshop id, Name.mod, title, last update.
+# Installed mods for the extension: source, Workshop id, Name.mod, title, last update, code mod
+# id (meitou.json "id", the key of its settings in meitou.user.json), 1 when it has Lua scripts.
+mod_code_fields() {
+    local dir=$1 code="" lua=0
+    if [ -f "$dir/meitou.json" ]; then
+        # the first "id" is the mod's own (manifests put it first; dependencies come later)
+        code=$(tr -d '\r\n' < "$dir/meitou.json" | grep -o '"id"[[:space:]]*:[[:space:]]*"[^"]*"' | head -n 1 \
+            | sed 's:.*"\([^"]*\)"$:\1:' | tr '\t' ' ')
+    fi
+    compgen -G "$dir/scripts/init/*.lua" > /dev/null && lua=1
+    printf '%s\t%s' "$code" "$lua"
+}
 write_mod_inventory() {
     local mod dir id info title stamp
     for mod in "$KENSHI_PATH"/mods/*/*.mod; do
-        [ -f "$mod" ] && printf 'local\t\t%s\t\t\n' "$(basename "$mod")"
+        [ -f "$mod" ] || continue
+        printf 'local\t\t%s\t\t\t%s\n' "$(basename "$mod")" "$(mod_code_fields "$(dirname "$mod")")"
     done
     for mod in "$KENSHI_PATH"/../../workshop/content/233860/*/*.mod; do
         [ -f "$mod" ] || continue
@@ -66,7 +78,7 @@ write_mod_inventory() {
         info=$(cat "$dir"/_*.info 2>/dev/null | tr -d '\r\n')
         title=$(sed -n 's:.*<title>\([^<]*\)</title>.*:\1:p' <<< "$info" | tr '\t' ' ')
         stamp=$(sed -n 's:.*<lastUpdate>\([^<]*\)</lastUpdate>.*:\1:p' <<< "$info")
-        printf 'workshop\t%s\t%s\t%s\t%s\n' "$id" "$(basename "$mod")" "$title" "$stamp"
+        printf 'workshop\t%s\t%s\t%s\t%s\t%s\n' "$id" "$(basename "$mod")" "$title" "$stamp" "$(mod_code_fields "$dir")"
     done
 }
 write_mod_inventory > data/.meitou/mods.tsv.tmp && mv data/.meitou/mods.tsv.tmp data/.meitou/mods.tsv
@@ -213,6 +225,21 @@ world=""
 for a in "${extra[@]}"; do
     case "$a" in --new-game|--load|--continue) world=given ;; esac
 done
+# The extension's choice for this start only: a save folder of data/save (--load) or @new.
+START_SAVE=data/.meitou/start-save
+if [ -z "$world" ] && [ -f "$START_SAVE" ]; then
+    choice=$(head -n 1 "$START_SAVE" | tr -d '\r')
+    rm -f "$START_SAVE"
+    if [ "$choice" = "@new" ]; then
+        args+=(--new-game); world=given
+        echo "[meitou] Starting a new world (asked from the panel)."
+    elif [ -n "$choice" ] && [[ "$choice" != *..* ]] && [ -f "data/save/$choice/quick.save" ]; then
+        args+=(--load "save/$choice"); world=given
+        echo "[meitou] Loading the save '$choice' (asked from the panel)."
+    else
+        echo "[meitou] The save '$choice' asked from the panel does not exist: continuing the newest one."
+    fi
+fi
 if [ -z "$world" ]; then
     if [ -n "$(find data/save -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1)" ]; then
         args+=(--continue)
