@@ -11,7 +11,7 @@ def var(name; env; def_; desc; rules; secret):
    env_variable: env, default_value: def_, user_viewable: true, user_editable: true, secret: secret, rules: rules};
 {
   name: "Meitou (Kenshi)",
-  description: "Dedicated server of Meitou, the open-source Kenshi engine (github.com/VlcekM/MeitouClient). Needs a Kenshi install mounted read-only (mount \"Kenshi install\"). Clients join with Meitou over UDP on the server port, with the same mods.",
+  description: "Dedicated server of Meitou, the open-source Kenshi engine (github.com/VlcekM/MeitouClient). Needs a Kenshi install mounted read-write (mount \"Kenshi install\"): Workshop mods are updated in it with SteamCMD at each start. Clients join with Meitou over UDP on the server port, with the same mods.",
   author: "clem@xyz.bzh",
   config: {
     files: {},
@@ -23,7 +23,7 @@ def var(name; env; def_; desc; rules; secret):
   force_outgoing_ip: false,
   separate_port: false,
   features: [],
-  docker_images: {"Ubuntu 24.04": "ghcr.io/ptero-eggs/yolks:ubuntu"},
+  docker_images: {"SteamCMD (Debian)": "ghcr.io/ptero-eggs/steamcmd:debian"},
   file_denylist: [],
   variables: [
     var("Version"; "VERSION"; "latest"; "Meitou release to install, e.g. 0.35.0, or latest (newest stable). Reinstall to apply."; ["required", "string", "max:20"]; false),
@@ -34,6 +34,7 @@ def var(name; env; def_; desc; rules; secret):
     var("Navmesh pre-bake"; "NAV_PREBAKE"; "towns"; "none (least memory), towns (default), all (most memory)."; ["required", "string", "in:none,towns,all"]; false),
     var("Kenshi path"; "KENSHI_PATH"; "/kenshi/steamapps/common/Kenshi"; "Kenshi install inside the container (folder holding data/gamedata.base). Workshop mods are read from steamapps/workshop/content/233860 next to it."; ["required", "string", "max:200"]; false),
     var("Web admin port"; "ADMIN_PORT"; "27080"; "Port of the Meitou web administration inside the container, used by the panel extension through a Wings tunnel: no allocation needed (0 = off). New password at each start in data/.meitou/admin.secret."; ["required", "integer", "between:0,65535"]; false),
+    var("Workshop mod updates"; "MODS_AUTO_UPDATE"; "1"; "1: at each start, enabled Workshop mods newer on Steam are downloaded with SteamCMD (players need the same versions to join). 0: never."; ["required", "string", "in:0,1"]; false),
     var("Extra arguments"; "EXTRA_ARGS"; ""; "Added to the server command line, e.g. --freeze-offline --no-offline-raids."; ["nullable", "string", "max:500"]; false)
   ]
 }' > meitou-kenshi.egg.json

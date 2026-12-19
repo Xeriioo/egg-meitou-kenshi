@@ -5,6 +5,7 @@
 set -euo pipefail
 REPO="VlcekM/MeitouClient"
 RCON_VERSION="0.10.3"
+JQ_VERSION="1.8.1"
 
 if ! command -v jq >/dev/null || ! command -v unzip >/dev/null || ! command -v curl >/dev/null; then
     apt-get update -qq && apt-get install -y -qq --no-install-recommends curl jq unzip ca-certificates >/dev/null
@@ -50,6 +51,13 @@ mkdir -p bin
 curl -fsSL --retry 3 "https://github.com/gorcon/rcon-cli/releases/download/v${RCON_VERSION}/rcon-${RCON_VERSION}-amd64_linux.tar.gz" \
     | tar -xz -C "$DL"
 install -m 755 "$DL/rcon-${RCON_VERSION}-amd64_linux/rcon" bin/rcon
+# jq reads the Steam Workshop answers in start.sh.
+curl -fsSL --retry 3 -o bin/jq "https://github.com/jqlang/jq/releases/download/jq-${JQ_VERSION}/jq-linux-amd64"
+chmod 755 bin/jq
+# SteamCMD downloads Workshop mod updates at each start (anonymous: Kenshi's Workshop is public).
+# It updates itself on first run, inside the server volume.
+mkdir -p steamcmd
+curl -fsSL --retry 3 https://steamcdn-a.akamaihd.net/client/installer/steamcmd_linux.tar.gz | tar -xz -C steamcmd
 rm -rf "$DL"
 
 cat > start.sh <<'START_SH'

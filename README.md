@@ -28,7 +28,8 @@ The server autosaves every 10 minutes of unpaused play as well.
 
 ## Requirements on the node
 
-- A Kenshi install (Steam or GOG, Windows build) with `data/gamedata.base`, mounted read-only into the container.
+- A Kenshi install (Steam or GOG, Windows build) with `data/gamedata.base`, mounted **read-write** into the
+  container (SteamCMD updates the Workshop mods in it), owned by the Wings container user (uid 988).
   Homelab layout: `/mnt/storage/gameservers/kenshi/steamapps/common/Kenshi` (+ `steamapps/workshop/content/233860`
   for Workshop mods), Calagopus mount **Kenshi install** `/mnt/storage/gameservers/kenshi` → `/kenshi`, listed in
   Wings' `allowed_mounts`.
@@ -39,11 +40,20 @@ The server autosaves every 10 minutes of unpaused play as well.
   password is new at each start and written to `data/.meitou/admin.secret`.
 - Mods: each server has its own load order in `data/mods.cfg` (seeded from the install's `data/mods.cfg`,
   passed as `MEITOU_MODS_CFG`); the installed mods are listed in `data/.meitou/mods.tsv` at each start.
+- Workshop updates (`MODS_AUTO_UPDATE=1`): at each start the enabled Workshop mods, plus the ids queued in
+  `data/.meitou/workshop-add.txt`, are compared with Steam (`GetPublishedFileDetails`, keyless) and the newer
+  or missing ones downloaded with SteamCMD (anonymous login, `force_install_dir` = the Steam root above
+  `KENSHI_PATH`). Queued mods join the end of the load order. State: `data/.meitou/workshop.tsv` (installed
+  `time_updated` per item; items seen for the first time are recorded as current), history in
+  `data/.meitou/mods-history.tsv`, last SteamCMD output in `data/.meitou/workshop.log`. The extension
+  restarts an empty server when updates are waiting.
+- Runtime image `ghcr.io/ptero-eggs/steamcmd:debian` (32-bit libraries for SteamCMD); SteamCMD and `jq` are
+  installed into the server volume by the install script.
 
 ## Variables
 
 `VERSION`, `PLAYER_MODE` (`clans`/`coop`), `MAX_PLAYERS`, `PAUSE_WHEN_EMPTY`, `MOTD`, `NAV_PREBAKE`,
-`KENSHI_PATH`, `ADMIN_PORT`, `EXTRA_ARGS` (e.g. `--freeze-offline --no-offline-raids`).
+`KENSHI_PATH`, `ADMIN_PORT`, `MODS_AUTO_UPDATE`, `EXTRA_ARGS` (e.g. `--freeze-offline --no-offline-raids`).
 See the upstream [dedicated server](https://github.com/VlcekM/MeitouClient/blob/master/docs/dedicated-server.md)
 and [launch options](https://github.com/VlcekM/MeitouClient/blob/master/docs/launch-options.md) docs.
 

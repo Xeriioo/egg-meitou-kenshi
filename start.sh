@@ -70,6 +70,144 @@ write_mod_inventory() {
     done
 }
 write_mod_inventory > data/.meitou/mods.tsv.tmp && mv data/.meitou/mods.tsv.tmp data/.meitou/mods.tsv
+
+# Workshop mod updates. Players' Steam clients update their mods on their own and Meitou refuses a
+# player whose mods differ from the server's, so the server follows the Workshop: at each start the
+# enabled Workshop mods (and those queued by the extension in workshop-add.txt) newer on Steam than
+# the copy installed here are downloaded with SteamCMD into the shared Kenshi install.
+#   data/.meitou/workshop.tsv       id, Workshop time_updated of the installed copy
+#   data/.meitou/mods-history.tsv   unix time, id, updated|added|failed, previous, new time_updated
+#   data/.meitou/workshop.log       last SteamCMD run
+STEAM_ROOT=$(cd "$KENSHI_PATH/../../.." 2>/dev/null && pwd)
+WORKSHOP_DIR="$STEAM_ROOT/steamapps/workshop/content/233860"
+WS_STATE=data/.meitou/workshop.tsv
+WS_ADD=data/.meitou/workshop-add.txt
+WS_HISTORY=data/.meitou/mods-history.tsv
+
+# "id<TAB>time_updated" for the given ids, 100 per request (GetPublishedFileDetails needs no key).
+steam_times() {
+    local i=0 args=() id
+    for id in "$@"; do
+        args+=(--data-urlencode "publishedfileids[$i]=$id")
+        i=$((i + 1))
+        if [ "$i" = 100 ]; then
+            _steam_post "$i" "${args[@]}" || return 1
+            i=0 args=()
+        fi
+    done
+    [ "$i" = 0 ] || _steam_post "$i" "${args[@]}"
+}
+_steam_post() {
+    local count=$1; shift
+    curl -fsS -m 30 --retry 2 -d "itemcount=$count" "$@" \
+        https://api.steampowered.com/ISteamRemoteStorage/GetPublishedFileDetails/v1/ \
+        | bin/jq -r '.response.publishedfiledetails[] | select(.result == 1 and .consumer_app_id == 233860)
+            | "\(.publishedfileid)\t\(.time_updated)"'
+}
+
+# Queued items now installed join the end of the load order; the others stay queued.
+add_queued_mods() {
+    [ -f "$WS_ADD" ] || return 0
+    local id mod
+    for id in $(grep -Eo '^[0-9]{1,20}$' "$WS_ADD"); do
+        if [ -d "$WORKSHOP_DIR/$id" ]; then
+            for mod in "$WORKSHOP_DIR/$id"/*.mod; do
+                [ -f "$mod" ] || continue
+                mod=$(basename "$mod")
+                tr -d '\r' < data/mods.cfg | grep -qxF "$mod" || printf '%s\n' "$mod" >> data/mods.cfg
+            done
+        else
+            echo "$id"
+        fi
+    done > "$WS_ADD.tmp"
+    mv "$WS_ADD.tmp" "$WS_ADD"
+    [ -s "$WS_ADD" ] || rm -f "$WS_ADD"
+}
+
+update_workshop_mods() {
+    [ "${MODS_AUTO_UPDATE:-1}" = 1 ] || return 0
+    if [ ! -x steamcmd/steamcmd.sh ] || [ ! -x bin/jq ]; then
+        echo "[meitou] SteamCMD missing: reinstall the server to get Workshop mod updates."
+        return 0
+    fi
+    if [ -z "$STEAM_ROOT" ] || ! mkdir -p "$WORKSHOP_DIR" 2>/dev/null || [ ! -w "$WORKSHOP_DIR" ]; then
+        echo "[meitou] The Kenshi install is read-only: Workshop mods are not updated."
+        return 0
+    fi
+    touch "$WS_STATE" "$WS_HISTORY"
+
+    local enabled queued ids
+    enabled=$(awk -F'\t' 'NR == FNR { if ($1 == "workshop") id[$3] = $2; next }
+        { sub(/\r$/, "") } ($0 in id) { print id[$0] }' data/.meitou/mods.tsv data/mods.cfg)
+    queued=$(grep -Eo '^[0-9]{1,20}$' "$WS_ADD" 2>/dev/null)
+    mapfile -t ids < <(printf '%s\n%s\n' "$enabled" "$queued" | grep -E '^[0-9]+$' | sort -u)
+    [ "${#ids[@]}" = 0 ] && return 0
+
+    local times
+    if ! times=$(steam_times "${ids[@]}"); then
+        echo "[meitou] The Steam Workshop did not answer: mods not checked."
+        return 0
+    fi
+
+    # Queued ids that are not Kenshi Workshop items are dropped.
+    if [ -f "$WS_ADD" ]; then
+        awk -F'\t' 'NR == FNR { ok[$1] = 1; next } ($1 in ok)' - "$WS_ADD" <<< "$times" > "$WS_ADD.tmp"
+        mv "$WS_ADD.tmp" "$WS_ADD"
+    fi
+
+    # Decide per item: download (missing or newer on Steam) or adopt (first sight of a copy
+    # already installed: its time is recorded as current, as it came from an up-to-date client).
+    local plan now
+    now=$(date +%s)
+    plan=$(awk -F'\t' -v dir="$WORKSHOP_DIR" -v queued="$(tr '\n' ' ' <<< "$queued")" '
+        BEGIN { n = split(queued, q, " "); for (i = 1; i <= n; i++) isq[q[i]] = 1 }
+        FILENAME == ARGV[1] { have[$1] = $2; next }
+        {
+            id = $1; t = $2
+            present = (system("test -d \"" dir "/" id "\"") == 0)
+            prev = (id in have) ? have[id] : "-"
+            if (!present) print id "\tget\t" (isq[id] ? "added" : "updated") "\t" prev "\t" t
+            else if (!(id in have)) print id "\tadopt\t-\t-\t" t
+            else if (t + 0 > have[id] + 0) print id "\tget\tupdated\t" have[id] "\t" t
+        }' "$WS_STATE" - <<< "$times")
+
+    # Adopted items: record their time.
+    awk -F'\t' '$2 == "adopt" { print $1 "\t" $5 }' <<< "$plan" >> "$WS_STATE"
+
+    local get
+    mapfile -t get < <(awk -F'\t' '$2 == "get" { print $1 }' <<< "$plan")
+    if [ "${#get[@]}" = 0 ]; then
+        echo "[meitou] Workshop mods up to date (${#ids[@]} checked)."
+        add_queued_mods
+        return 0
+    fi
+
+    echo "[meitou] Downloading ${#get[@]} Workshop mod(s) with SteamCMD..."
+    local cmd=(+force_install_dir "$STEAM_ROOT" +login anonymous) id
+    for id in "${get[@]}"; do cmd+=(+workshop_download_item 233860 "$id" validate); done
+    timeout 1800 steamcmd/steamcmd.sh "${cmd[@]}" +quit > data/.meitou/workshop.log 2>&1
+    grep -E 'Success\. Downloaded item|ERROR|Failed' data/.meitou/workshop.log | sed 's/^/[steamcmd] /' | tail -n 40
+
+    # Record the results; new items are appended to the load order.
+    local kind prev t ok
+    while IFS=$'\t' read -r id _ kind prev t; do
+        [ -z "$id" ] && continue
+        ok=0
+        grep -q "Success\. Downloaded item $id " data/.meitou/workshop.log && [ -d "$WORKSHOP_DIR/$id" ] && ok=1
+        if [ "$ok" = 1 ]; then
+            awk -F'\t' -v id="$id" '$1 != id' "$WS_STATE" > "$WS_STATE.tmp" && mv "$WS_STATE.tmp" "$WS_STATE"
+            printf '%s\t%s\n' "$id" "$t" >> "$WS_STATE"
+            printf '%s\t%s\t%s\t%s\t%s\n' "$now" "$id" "$kind" "$prev" "$t" >> "$WS_HISTORY"
+        else
+            printf '%s\t%s\tfailed\t%s\t%s\n' "$now" "$id" "$prev" "$t" >> "$WS_HISTORY"
+        fi
+    done < <(awk -F'\t' '$2 == "get"' <<< "$plan")
+    tail -n 2000 "$WS_HISTORY" > "$WS_HISTORY.tmp" && mv "$WS_HISTORY.tmp" "$WS_HISTORY"
+    add_queued_mods
+    write_mod_inventory > data/.meitou/mods.tsv.tmp && mv data/.meitou/mods.tsv.tmp data/.meitou/mods.tsv
+}
+update_workshop_mods
+
 read -r -a extra <<< "${EXTRA_ARGS:-}"
 world=""
 for a in "${extra[@]}"; do
