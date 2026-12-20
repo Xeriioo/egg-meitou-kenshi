@@ -26,7 +26,7 @@ def var(name; env; def_; desc; rules; secret):
   docker_images: {"SteamCMD (Debian)": "ghcr.io/ptero-eggs/steamcmd:debian"},
   file_denylist: [],
   variables: [
-    var("Version"; "VERSION"; "latest"; "Meitou release to install, e.g. 0.35.0, or latest (newest stable). Reinstall to apply."; ["required", "string", "max:20"]; false),
+    var("Version"; "VERSION"; "latest"; "Meitou release to install, e.g. 0.39.0, or latest (newest stable). Reinstall to apply."; ["required", "string", "max:20"]; false),
     var("Player mode"; "PLAYER_MODE"; "clans"; "clans: each player has a faction of their own. coop: everyone plays the same faction."; ["required", "string", "in:clans,coop"]; false),
     var("Max players"; "MAX_PLAYERS"; "8"; "Players seated at once (0 = no limit)."; ["required", "integer", "between:0,200"]; false),
     var("Pause when empty"; "PAUSE_WHEN_EMPTY"; "1"; "1: the clock stops while nobody is connected."; ["required", "string", "in:0,1"]; false),
@@ -35,7 +35,8 @@ def var(name; env; def_; desc; rules; secret):
     var("Kenshi path"; "KENSHI_PATH"; "/kenshi/steamapps/common/Kenshi"; "Kenshi install inside the container (folder holding data/gamedata.base). Workshop mods are read from steamapps/workshop/content/233860 next to it."; ["required", "string", "max:200"]; false),
     var("Web admin port"; "ADMIN_PORT"; "27080"; "Port of the Meitou web administration inside the container, used by the panel extension through a Wings tunnel: no allocation needed (0 = off). New password at each start in data/.meitou/admin.secret."; ["required", "integer", "between:0,65535"]; false),
     var("Workshop mod updates"; "MODS_AUTO_UPDATE"; "1"; "1: at each start, enabled Workshop mods newer on Steam are downloaded with SteamCMD (players need the same versions to join). 0: never."; ["required", "string", "in:0,1"]; false),
-    var("Extra arguments"; "EXTRA_ARGS"; ""; "Added to the server command line, e.g. --freeze-offline --no-offline-raids."; ["nullable", "string", "max:500"]; false)
+    var("Log size cap (MiB)"; "LOG_CAP_MB"; "0"; "Each server log is trimmed past this size. 0 keeps the Meitou default (200 MiB)."; ["required", "integer", "between:0,10000"]; false),
+    var("Extra arguments"; "EXTRA_ARGS"; ""; "Added to the server command line, e.g. --freeze-offline --boss-leash 0 --allow-non-latin-names."; ["nullable", "string", "max:500"]; false)
   ]
 }' > meitou-kenshi.egg.json
 echo "wrote meitou-kenshi.egg.json"

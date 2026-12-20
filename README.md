@@ -1,72 +1,65 @@
 # egg-meitou-kenshi
 
-Calagopus egg for the dedicated server of [Meitou](https://github.com/VlcekM/MeitouClient), the open-source
-reimplementation of Kenshi. Players join with the Meitou client over UDP on the server's port and need the
-same mods as the server.
+[Calagopus](https://calagopus.com) egg for the dedicated server of [Meitou](https://github.com/VlcekM/MeitouClient),
+the open-source Kenshi engine with multiplayer. Tested with Meitou 0.39.
 
-## Files
+Pairs with the panel extension [calagopus-meitou](https://github.com/Xeriioo/calagopus-meitou) (optional).
 
-| File | Role |
-|---|---|
-| `install.sh` | Installation script: downloads the Meitou Linux build (newest stable or `VERSION`), [gorcon/rcon-cli](https://github.com/gorcon/rcon-cli) and writes `start.sh`. Never touches `data/`. |
-| `start.sh` | Startup wrapper, embedded into `install.sh` at build time. |
-| `build-egg.sh` | Builds `meitou-kenshi.egg.json` (Calagopus export format) from the two scripts. |
-| `meitou-kenshi.egg.json` | The egg to import. Rebuilt and checked by CI; commit it after `sh build-egg.sh`. |
+## Install
 
-## Why a wrapper
+1. Import `meitou-kenshi.egg.json` in Calagopus (Admin → Nests → Import egg).
+2. Create a mount pointing at a Kenshi install (Steam or GOG, Windows build) and attach it to the server
+   as `/kenshi`. It must be writable by the container user: SteamCMD updates Workshop mods in it.
+3. Create the server with one UDP allocation and about 8 GB of memory, then install it.
 
-The Meitou server has no console input and quits **without saving** on SIGTERM/SIGINT; only RCON `stop` or the
-web console save first. `start.sh`:
+Players connect with the Meitou client and need the same mods as the server.
 
-- starts the server in its own session (`setsid`) so `tini -g` in the yolk does not kill it directly;
-- opens RCON on `127.0.0.1:27999` with a password made at each start;
-- forwards every line typed in the Calagopus console to RCON (`help`, `players`, `say hello`, `save`, `kick ...`);
-- on the egg's stop command (`stop`) or a signal, sends RCON `stop` (save, then exit) and waits up to `STOP_WAIT`
-  (120 s) before falling back to SIGTERM.
+## What the egg does
 
-The server autosaves every 10 minutes of unpaused play as well.
-
-## Requirements on the node
-
-- A Kenshi install (Steam or GOG, Windows build) with `data/gamedata.base`, mounted **read-write** into the
-  container (SteamCMD updates the Workshop mods in it), owned by the Wings container user (uid 988).
-  Homelab layout: `/mnt/storage/gameservers/kenshi/steamapps/common/Kenshi` (+ `steamapps/workshop/content/233860`
-  for Workshop mods), Calagopus mount **Kenshi install** `/mnt/storage/gameservers/kenshi` → `/kenshi`, listed in
-  Wings' `allowed_mounts`.
-- Memory: about 2 GB with `NAV_PREBAKE=none`, 4.6 GB resident with `towns` (upstream measurement). Give the
-  server 8 GB; the navmesh budget follows the container limit.
-- Port: the primary allocation, UDP. The web administration (`ADMIN_PORT`, default 27080) needs no
-  allocation: the panel extension `calagopus/calagopus-meitou` reaches it through a Wings tunnel. Its
-  password is new at each start and written to `data/.meitou/admin.secret`.
-- Mods: each server has its own load order in `data/mods.cfg` (seeded from the install's `data/mods.cfg`,
-  passed as `MEITOU_MODS_CFG`); the installed mods are listed in `data/.meitou/mods.tsv` at each start.
-- Workshop updates (`MODS_AUTO_UPDATE=1`): at each start the enabled Workshop mods, plus the ids queued in
-  `data/.meitou/workshop-add.txt`, are compared with Steam (`GetPublishedFileDetails`, keyless) and the newer
-  or missing ones downloaded with SteamCMD (anonymous login, `force_install_dir` = the Steam root above
-  `KENSHI_PATH`). Queued mods join the end of the load order. State: `data/.meitou/workshop.tsv` (installed
-  `time_updated` per item; items seen for the first time are recorded as current), history in
-  `data/.meitou/mods-history.tsv`, last SteamCMD output in `data/.meitou/workshop.log`. The extension
-  restarts an empty server when updates are waiting.
-- Saves: without `--new-game`, `--load` or `--continue` in `EXTRA_ARGS`, a start runs what the extension asked in
-  `data/.meitou/start-save` (one line: a save folder of `data/save`, loaded with `--load`, or `@new` for a new world),
-  once: the file is deleted. Otherwise it continues the newest save, or starts a new world when there is none. The mod
-  inventory also lists each mod's code mod id (`meitou.json`) and whether it has Lua scripts, for the extension's mod
-  settings (kept by the server in `data/meitou.user.json`, `modSettings`).
-- Runtime image `ghcr.io/ptero-eggs/steamcmd:debian` (32-bit libraries for SteamCMD); SteamCMD and `jq` are
-  installed into the server volume by the install script.
+- Downloads the Meitou Linux build (`latest` or the `VERSION` you set) and
+  [rcon-cli](https://github.com/gorcon/rcon-cli). Reinstalling keeps `data/` (saves, settings, mods).
+- Forwards the Calagopus console to RCON: `help`, `players`, `say hello`, `save`, `warn`, `kick`…
+- Stops cleanly. Meitou quits without saving on a signal, so the stop command and SIGTERM go through
+  RCON `stop` (save, then exit), with a 120 s fallback.
+- Keeps a per-server mod load order in `data/mods.cfg`, seeded from the Kenshi install.
+- Updates enabled Workshop mods with SteamCMD at each start (`MODS_AUTO_UPDATE`).
+- Opens the Meitou web admin inside the container only, with a new password at each start in
+  `data/.meitou/admin.secret`. The panel extension reaches it through Wings; no port to publish.
 
 ## Variables
 
-`VERSION`, `PLAYER_MODE` (`clans`/`coop`), `MAX_PLAYERS`, `PAUSE_WHEN_EMPTY`, `MOTD`, `NAV_PREBAKE`,
-`KENSHI_PATH`, `ADMIN_PORT`, `MODS_AUTO_UPDATE`, `EXTRA_ARGS` (e.g. `--freeze-offline --no-offline-raids`).
-See the upstream [dedicated server](https://github.com/VlcekM/MeitouClient/blob/master/docs/dedicated-server.md)
-and [launch options](https://github.com/VlcekM/MeitouClient/blob/master/docs/launch-options.md) docs.
+| Variable | Default | |
+|---|---|---|
+| `VERSION` | `latest` | Meitou release, e.g. `0.39.0`. Reinstall to apply. |
+| `PLAYER_MODE` | `clans` | `clans` or `coop`. |
+| `MAX_PLAYERS` | `8` | `0` for no limit. |
+| `PAUSE_WHEN_EMPTY` | `1` | Stop the clock when nobody is online. |
+| `MOTD` | | Message shown on join. |
+| `NAV_PREBAKE` | `towns` | `none` uses the least memory, `all` the most. |
+| `KENSHI_PATH` | `/kenshi/steamapps/common/Kenshi` | Folder holding `data/gamedata.base`. |
+| `ADMIN_PORT` | `27080` | Web admin port inside the container, `0` to turn it off. |
+| `MODS_AUTO_UPDATE` | `1` | Update Workshop mods at start. |
+| `LOG_CAP_MB` | `0` | Log size cap, `0` keeps the Meitou default (200 MiB). |
+| `EXTRA_ARGS` | | Extra server flags, e.g. `--freeze-offline --boss-leash 0`. |
 
-## Updating the egg
+All flags are listed in the upstream
+[launch options](https://github.com/VlcekM/MeitouClient/blob/master/docs/launch-options.md).
+World settings can also go in `data/meitou.server.json`
+([dedicated server docs](https://github.com/VlcekM/MeitouClient/blob/master/docs/dedicated-server.md)).
+
+## Updating Meitou
+
+Meitou releases often change the network protocol: players and server must run the same version.
+Keep `VERSION=latest` (or set the new one) and reinstall the server.
+
+## Building
+
+`install.sh` embeds `start.sh`. After editing either, rebuild the egg:
 
 ```sh
 sh build-egg.sh
-# then in Calagopus: Admin > Nests > Games > Meitou (Kenshi) > Update > Import (or re-import the JSON)
 ```
 
-To update the game itself, set `VERSION` (or keep `latest`) and **Reinstall** the server: saves stay in `data/`.
+## License
+
+MIT

@@ -16,6 +16,10 @@ export HOME=/home/container
 export KENSHI_PATH="${KENSHI_PATH:-/kenshi/steamapps/common/Kenshi}"
 export MEITOU_DATA_DIR=/home/container/data
 export XDG_CONFIG_HOME=/home/container/data/config
+# Each log is cut to its last four fifths past this size (Meitou 0.39+; server default 200 MiB).
+if [ -n "${LOG_CAP_MB:-}" ] && [ "$LOG_CAP_MB" != "0" ]; then
+    export MEITOU_LOG_CAP_MB="$LOG_CAP_MB"
+fi
 MEITOU_RCON_PASSWORD="$(head -c 24 /dev/urandom | base64 | tr -d '/+=')"
 export MEITOU_RCON_PASSWORD
 mkdir -p data/logs data/config
